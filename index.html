@@ -9,7 +9,6 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; overflow: hidden; background: #121212; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #121212; }
         
-        /* Темный фильтр */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(105%); }
         
         #controls { 
@@ -28,15 +27,17 @@
         .btn-purple { background: #9b59b6; }
         .btn-max { background: #4a90e2; display: flex; align-items: center; justify-content: center; gap: 5px; }
 
+        /* МЕНЮ УСЛОВНЫХ ОБОЗНАЧЕНИЙ */
         #legend-menu {
             position: absolute; top: 80px; left: 15px; z-index: 1001;
             background: rgba(20, 20, 20, 0.95); border: 1px solid rgba(255,255,255,0.1);
             border-radius: 12px; padding: 15px; color: white; display: none; box-shadow: 0 5px 30px rgba(0,0,0,0.8);
-            width: 220px;
+            width: 240px;
         }
         #legend-menu h4 { margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #aaa; }
         .legend-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
         .legend-dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+        .legend-line { width: 20px; height: 0; border-top: 3px dashed #ff0000; } /* Стиль для линии фронта */
         
         #feed { position: absolute; top: 80px; right: 15px; bottom: 15px; width: 320px; max-width: 85vw; z-index: 1000; background: rgba(20, 20, 20, 0.95); color: white; overflow-y: auto; padding: 0 15px 15px 15px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.1); transform: translateX(120%); transition: transform 0.3s; }
         #feed.open { transform: translateX(0); }
@@ -72,17 +73,19 @@
     <div class="status"><div class="dot"></div> Угроз: <span id="count">0</span></div>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <a href="https://max.ru/join/y2kRIUFkSI3heKoxmEpx3brNAe4XSo9aQZckoBqHEWo" target="_blank" class="btn btn-max">📢 MAX</a>
-        <button class="btn btn-purple" onclick="toggleLegend()">🎨 Легенда</button>
+        <button class="btn btn-purple" onclick="toggleLegend()">🎨 Условное обозначение</button>
         <button class="btn btn-blue" onclick="toggleFeed()">📋 Лента</button>
         <button class="btn btn-red" onclick="clearMap()">🗑 Очистить</button>
     </div>
 </div>
 
+<!-- Меню с условными обозначениями -->
 <div id="legend-menu">
-    <h4>Обозначения</h4>
+    <h4>Условное обозначение</h4>
     <div class="legend-item"><div class="legend-dot" style="color: #ff0000; background: #ff0000;"></div> БПЛА (Дроны)</div>
     <div class="legend-item"><div class="legend-dot" style="color: #8b0000; background: #8b0000;"></div> Ракетная опасность</div>
     <div class="legend-item"><div class="legend-dot" style="color: #ffcc00; background: #ffcc00;"></div> Внимание / Тревога</div>
+    <div class="legend-item"><div class="legend-line"></div> Линия фронта</div>
 </div>
 
 <div id="map"></div>
@@ -99,19 +102,27 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-    // Карта
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
 
-    // 1. ГРАНИЦЫ СТРАН
+    var darkMaskLayer; // Переменная для слоя маски
+
+    // ГРАНИЦЫ СТРАН И ЗАТЕМНЕНИЕ СОСЕДЕЙ
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
-            var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
+            var otherCountries = data.features.filter(f => f.properties.name !== 'Russia' && f.properties.name !== 'Ukraine');
+            
+            // Создаем слой с заливкой соседних стран
+            darkMaskLayer = L.geoJSON(otherCountries, {
+                style: { 
+                    color: '#333', weight: 1, opacity: 0.8, 
+                    fillColor: '#121212', fillOpacity: 0.95 // Сделаем заливку почти непрозрачной
+                }
+            }).addTo(map);
 
+            var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
             L.geoJSON(targetCountries, {
-                style: function(feature) {
-                    return { color: '#00bfff', weight: 2, opacity: 0.8, fillOpacity: 0 };
-                },
+                style: { color: '#00bfff', weight: 2, opacity: 0.8, fillOpacity: 0 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
                     var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b><br>Угроз не зафиксировано.' : 'Статус: <b>Тревожно</b><br>Зафиксированы БПЛА.';
@@ -119,32 +130,43 @@
                 }
             }).addTo(map);
 
-            // Подписи вручную
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([56.5, 45.0]).setContent("РОССИЯ").addTo(map);
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
-    // 2. ЯРКИЕ ГРАНИЦЫ РАЙОНОВ (ОБЛАСТЕЙ)
-    // Используем более надежный источник для регионов РФ
+    // ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
             L.geoJSON(data, {
                 style: { color: '#00ffff', weight: 1, opacity: 0.6, fillOpacity: 0 }
             }).addTo(map);
-        }).catch(e => console.log("Границы регионов РФ не загрузились:", e));
+        }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // 3. ЛИНИЯ РАЗДЕЛЕНИЯ (Пунктир)
+    // ЛИНИЯ ФРОНТА
     var frontlinePoints = [
-        [52.0, 34.0], // Север
-        [48.0, 37.5], 
-        [46.5, 33.5], 
-        [45.0, 33.5]  // Юг
+        [52.0, 34.0], [48.0, 37.5], [46.5, 33.5], [45.0, 33.5]
     ];
-
     L.polyline(frontlinePoints, {
         color: '#ff0000', weight: 3, opacity: 0.9, dashArray: '10, 10'
     }).addTo(map);
+
+
+    // ЛОГИКА СКРЫТИЯ МАСКИ ПРИ ПРИБЛИЖЕНИИ
+    map.on('zoomend', function() {
+        var currentZoom = map.getZoom();
+        if (darkMaskLayer) {
+            // Если зум больше 6 (сильно приблизились), скрываем маску
+            if (currentZoom > 6) {
+                map.removeLayer(darkMaskLayer);
+            } else {
+                // Если отдалились, возвращаем маску обратно
+                if (!map.hasLayer(darkMaskLayer)) {
+                    darkMaskLayer.addTo(map);
+                }
+            }
+        }
+    });
 
     // ЛОГИКА ТОЧЕК
     var SERVER = "https://drone-map-4j72.onrender.com";
