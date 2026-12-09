@@ -1,35 +1,195 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Радар Дронов</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
-<style>
-  body { margin: 0; padding: 0; }
-  #map { height: 100vh; width: 100vw; }
-</style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>Мониторинг Угроз</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; overflow: hidden; background: #121212; }
+        #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #121212; }
+        
+        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(105%); }
+        
+        /* ВЕРХНЯЯ ПАНЕЛЬ */
+        #controls { 
+            position: absolute; top: 15px; left: 15px; right: 15px; z-index: 1000; 
+            background: rgba(25, 25, 25, 0.85); backdrop-filter: blur(10px); 
+            padding: 10px 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+            color: white; gap: 10px;
+        }
+        #controls .status { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+        #controls .dot { width: 10px; height: 10px; background: #2ecc71; border-radius: 50%; box-shadow: 0 0 10px #2ecc71; }
+        
+        /* Кнопки */
+        .btn { padding: 8px 12px; border: none; border-radius: 8px; color: white; font-weight: 600; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-block; text-align: center; }
+        .btn-red { background: #e74c3c; }
+        .btn-blue { background: #3498db; }
+        .btn-purple { background: #9b59b6; }
+        .btn-max { background: #4a90e2; display: flex; align-items: center; justify-content: center; gap: 5px; }
+
+        /* Выпадающая легенда */
+        #legend-menu {
+            position: absolute; top: 70px; left: 15px; z-index: 1001;
+            background: rgba(20, 20, 20, 0.95); border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px; padding: 15px; color: white; display: none; box-shadow: 0 5px 30px rgba(0,0,0,0.8);
+            width: 220px;
+        }
+        #legend-menu h4 { margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #aaa; }
+        .legend-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+        .legend-dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+        
+        /* Лента */
+        #feed { position: absolute; top: 70px; right: 15px; bottom: 15px; width: 320px; max-width: 85vw; z-index: 1000; background: rgba(20, 20, 20, 0.95); color: white; overflow-y: auto; padding: 0 15px 15px 15px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.1); transform: translateX(120%); transition: transform 0.3s; }
+        #feed.open { transform: translateX(0); }
+        #feed-header { text-align: center; padding: 15px 0 10px 0; cursor: pointer; color: #aaa; font-size: 13px; font-weight: 600; }
+        
+        .event-item { background: rgba(40, 40, 40, 0.8); border-radius: 10px; padding: 12px; margin-bottom: 10px; display: flex; gap: 15px; align-items: flex-start; }
+        .event-icon { font-size: 24px; }
+        .event-details { flex: 1; }
+        .event-time { color: #888; font-size: 11px; margin-bottom: 4px; }
+        .event-text { font-size: 14px; line-height: 1.4; color: #ddd; }
+        
+        /* ИКОНКИ НА КАРТЕ */
+        .custom-icon { font-size: 30px; text-align: center; line-height: 30px; }
+        .icon-drone { filter: drop-shadow(0 0 10px #ff0000) drop-shadow(0 0 20px #ff0000); }
+        .icon-rocket { filter: drop-shadow(0 0 10px #8b0000) drop-shadow(0 0 20px #8b0000); }
+        .icon-warning { filter: drop-shadow(0 0 10px #ffcc00) drop-shadow(0 0 20px #ffcc00); }
+
+        #map-watermark {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; 
+            background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='200px' height='200px'><text x='50%' y='50%' transform='rotate(-30 100 100)' fill='rgba(255,255,255,0.06)' font-size='24' font-weight='bold' font-family='sans-serif' text-anchor='middle'>ВАШ САЙТ</text></svg>");
+            background-repeat: repeat;
+        }
+        
+        .country-label {
+            font-size: 18px; font-weight: 900; color: #00ffff;
+            text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff, 0 0 30px #00ffff, 2px 2px 4px #000;
+            background: transparent; border: none; box-shadow: none; letter-spacing: 2px;
+        }
+        .neon-border-inner { filter: drop-shadow(0px 0px 5px #ffffff); }
+    </style>
 </head>
 <body>
+
+<div id="controls">
+    <div class="status"><div class="dot"></div> Угроз: <span id="count">0</span></div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <!-- ВАША ССЫЛКА НА MAX -->
+        <a href="https://max.ru/join/y2kRIUFkSI3heKoxmEpx3brNAe4XSo9aQZckoBqHEWo" target="_blank" class="btn btn-max">📢 MAX</a>
+        <button class="btn btn-purple" onclick="toggleLegend()">🎨 Легенда</button>
+        <button class="btn btn-blue" onclick="toggleFeed()">📋 Лента</button>
+        <button class="btn btn-red" onclick="clearMap()">🗑 Очистить</button>
+    </div>
+</div>
+
+<div id="legend-menu">
+    <h4>Обозначения</h4>
+    <div class="legend-item"><div class="legend-dot" style="color: #ff0000; background: #ff0000;"></div> БПЛА (Дроны)</div>
+    <div class="legend-item"><div class="legend-dot" style="color: #8b0000; background: #8b0000;"></div> Ракетная опасность</div>
+    <div class="legend-item"><div class="legend-dot" style="color: #ffcc00; background: #ffcc00;"></div> Внимание / Тревога</div>
+</div>
+
 <div id="map"></div>
-<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<div id="map-watermark"></div>
+
+<div id="feed">
+    <div id="feed-header" onclick="toggleFeed()">✕ Закрыть ленту</div>
+    <div id="feed-content">
+        <div style="color:#888; text-align:center; margin-top:20px;">Ожидание данных...</div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var map = L.map('map').setView([55.0, 50.0], 6); // Центр ПФО
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-// Ссылка на ваш рабочий сервер
-var SERVER = "https://drone-map-4j72.onrender.com/markers"; 
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
 
-function load() {
-    fetch(SERVER).then(r=>r.json()).then(data=>{
-        map.eachLayer(l=>{ if(l instanceof L.Marker) map.removeLayer(l); });
-        data.forEach(m=>{
-            L.marker([m.lat, m.lon]).bindPopup(m.text).addTo(map);
+    // ГРАНИЦЫ И РЕГИОНЫ
+    fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
+        .then(res => res.json())
+        .then(data => {
+            var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
+
+            var worldBounds = [[-90, -180], [90, -180], [90, 180], [-90, 180]];
+            var holes = targetCountries.map(c => c.geometry.coordinates);
+            L.polygon([worldBounds, ...holes], { color: 'none', fillColor: '#121212', fillOpacity: 0.85, interactive: false }).addTo(map);
+
+            L.geoJSON(targetCountries, {
+                style: function(feature) {
+                    return { color: '#ffffff', weight: 4, opacity: 1, fillColor: '#00ffff', fillOpacity: 0.05, className: 'neon-border-inner' };
+                },
+                onEachFeature: function(feature, layer) {
+                    var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
+                    
+                    layer.bindTooltip(countryName, { permanent: true, direction: "center", className: "country-label" }).openTooltip();
+                    
+                    var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b><br>Угроз не зафиксировано.' : 'Статус: <b>Тревожно</b><br>Зафиксированы БПЛА.';
+                    layer.bindPopup(`<div style="font-family:sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#e74c3c;">${countryName}</h3><p style="margin:0;">${regionInfo}</p><p style="margin-top:10px; font-size:12px; color:#888;">Нажмите, чтобы закрыть</p></div>`);
+                }
+            }).addTo(map);
         });
-    }).catch(e => console.log("Ошибка загрузки:", e));
-}
-load();
-setInterval(load, 15000); // Обновлять каждые 15 секунд
+
+    var SERVER = "https://drone-map-4j72.onrender.com";
+    var currentMarkers = [];
+    var lastDataString = "";
+    var isFeedOpen = false;
+
+    function getIcon(type) {
+        var emoji = '⚠️';
+        var colorClass = 'icon-warning'; 
+        
+        if (type === 'rocket') { emoji = '🚀'; colorClass = 'icon-rocket'; } 
+        else if (type === 'drone') { emoji = '🛸'; colorClass = 'icon-drone'; }
+        
+        return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${emoji}</div>`, className: '', iconSize: [30, 30], iconAnchor: [15, 15] });
+    }
+
+    function load() {
+        fetch(SERVER + "/markers").then(r=>r.json()).then(data=>{
+            var dataString = JSON.stringify(data);
+            if (dataString === lastDataString) return;
+            lastDataString = dataString;
+
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+            var feedContent = document.getElementById('feed-content');
+            feedContent.innerHTML = '';
+            document.getElementById('count').innerText = data.length;
+
+            if (data.length === 0) {
+                feedContent.innerHTML = '<div style="color:#888; text-align:center; margin-top:20px;">Нет активных угроз</div>';
+                return;
+            }
+
+            var reversedData = [...data].reverse();
+            reversedData.forEach(m => {
+                var marker = L.marker([m.lat, m.lon], {icon: getIcon(m.type)}).bindPopup(`<b>${m.text}</b>`).addTo(map);
+                currentMarkers.push(marker);
+
+                var time = new Date().toLocaleTimeString();
+                var feedItem = document.createElement('div');
+                feedItem.className = 'event-item';
+                feedItem.innerHTML = `<div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
+                feedContent.appendChild(feedItem);
+            });
+        });
+    }
+
+    function getIconEmoji(type) {
+        if (type === 'rocket') return '🚀';
+        if (type === 'drone') return '🛸';
+        return '⚠️';
+    }
+
+    function clearMap() { if(confirm("Очистить все точки на карте?")) { fetch(SERVER + "/clear", { method: 'POST' }).then(() => { lastDataString = ""; load(); }); } }
+    function toggleFeed() { var feed = document.getElementById('feed'); var header = document.getElementById('feed-header'); isFeedOpen = !isFeedOpen; if (isFeedOpen) { feed.classList.add('open'); header.innerText = '✕ Закрыть ленту'; } else { feed.classList.remove('open'); } }
+    function toggleLegend() { var legend = document.getElementById('legend-menu'); legend.style.display = legend.style.display === 'block' ? 'none' : 'block'; }
+
+    load();
+    setInterval(load, 10000);
 </script>
 </body>
 </html>
