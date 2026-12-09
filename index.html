@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Радар Дронов</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<style>
+  body { margin: 0; padding: 0; }
+  #map { height: 100vh; width: 100vw; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+var map = L.map('map').setView([55.0, 50.0], 6); // Центр ПФО
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+// Ссылка на ваш рабочий сервер
+var SERVER = "https://drone-map-4j72.onrender.com/markers"; 
+
+function load() {
+    fetch(SERVER).then(r=>r.json()).then(data=>{
+        map.eachLayer(l=>{ if(l instanceof L.Marker) map.removeLayer(l); });
+        data.forEach(m=>{
+            L.marker([m.lat, m.lon]).bindPopup(m.text).addTo(map);
+        });
+    }).catch(e => console.log("Ошибка загрузки:", e));
+}
+load();
+setInterval(load, 15000); // Обновлять каждые 15 секунд
+</script>
+</body>
+</html>
