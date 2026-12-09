@@ -9,9 +9,9 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; overflow: hidden; background: #121212; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #121212; }
         
+        /* Темный фильтр */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(105%); }
         
-        /* ВЕРХНЯЯ ПАНЕЛЬ */
         #controls { 
             position: absolute; top: 15px; left: 15px; right: 15px; z-index: 1000; 
             background: rgba(25, 25, 25, 0.85); backdrop-filter: blur(10px); 
@@ -22,16 +22,14 @@
         #controls .status { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
         #controls .dot { width: 10px; height: 10px; background: #2ecc71; border-radius: 50%; box-shadow: 0 0 10px #2ecc71; }
         
-        /* Кнопки */
         .btn { padding: 8px 12px; border: none; border-radius: 8px; color: white; font-weight: 600; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-block; text-align: center; }
         .btn-red { background: #e74c3c; }
         .btn-blue { background: #3498db; }
         .btn-purple { background: #9b59b6; }
         .btn-max { background: #4a90e2; display: flex; align-items: center; justify-content: center; gap: 5px; }
 
-        /* Выпадающая легенда */
         #legend-menu {
-            position: absolute; top: 70px; left: 15px; z-index: 1001;
+            position: absolute; top: 80px; left: 15px; z-index: 1001;
             background: rgba(20, 20, 20, 0.95); border: 1px solid rgba(255,255,255,0.1);
             border-radius: 12px; padding: 15px; color: white; display: none; box-shadow: 0 5px 30px rgba(0,0,0,0.8);
             width: 220px;
@@ -40,8 +38,7 @@
         .legend-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
         .legend-dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
         
-        /* Лента */
-        #feed { position: absolute; top: 70px; right: 15px; bottom: 15px; width: 320px; max-width: 85vw; z-index: 1000; background: rgba(20, 20, 20, 0.95); color: white; overflow-y: auto; padding: 0 15px 15px 15px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.1); transform: translateX(120%); transition: transform 0.3s; }
+        #feed { position: absolute; top: 80px; right: 15px; bottom: 15px; width: 320px; max-width: 85vw; z-index: 1000; background: rgba(20, 20, 20, 0.95); color: white; overflow-y: auto; padding: 0 15px 15px 15px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.1); transform: translateX(120%); transition: transform 0.3s; }
         #feed.open { transform: translateX(0); }
         #feed-header { text-align: center; padding: 15px 0 10px 0; cursor: pointer; color: #aaa; font-size: 13px; font-weight: 600; }
         
@@ -51,13 +48,11 @@
         .event-time { color: #888; font-size: 11px; margin-bottom: 4px; }
         .event-text { font-size: 14px; line-height: 1.4; color: #ddd; }
         
-        /* ИКОНКИ НА КАРТЕ */
         .custom-icon { font-size: 30px; text-align: center; line-height: 30px; }
         .icon-drone { filter: drop-shadow(0 0 10px #ff0000) drop-shadow(0 0 20px #ff0000); }
         .icon-rocket { filter: drop-shadow(0 0 10px #8b0000) drop-shadow(0 0 20px #8b0000); }
         .icon-warning { filter: drop-shadow(0 0 10px #ffcc00) drop-shadow(0 0 20px #ffcc00); }
 
-        /* ВОДЯНОЙ ЗНАК */
         #map-watermark {
             position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; 
             background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='300px' height='300px'><text x='50%' y='50%' transform='rotate(-30 150 150)' fill='rgba(255,255,255,0.05)' font-size='22' font-weight='bold' font-family='sans-serif' text-anchor='middle'>https://drone-map-1.onrender.com/</text></svg>");
@@ -65,8 +60,8 @@
         }
         
         .country-label {
-            font-size: 18px; font-weight: 900; color: #00ffff;
-            text-shadow: 0 0 8px #00ffff, 0 0 15px #00ffff, 2px 2px 4px #000;
+            font-size: 24px; font-weight: 900; color: #ffffff;
+            text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff, 2px 2px 4px #000;
             background: transparent; border: none; box-shadow: none; letter-spacing: 2px;
         }
     </style>
@@ -104,22 +99,18 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
+    // Карта
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
 
-    // 1. ГРАНИЦЫ СТРАН И МАСКА
+    // 1. ГРАНИЦЫ СТРАН
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
             var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
 
-            var worldBounds = [[-90, -180], [90, -180], [90, 180], [-90, 180]];
-            var holes = targetCountries.map(c => c.geometry.coordinates);
-            L.polygon([worldBounds, ...holes], { color: 'none', fillColor: '#121212', fillOpacity: 0.85, interactive: false }).addTo(map);
-
             L.geoJSON(targetCountries, {
                 style: function(feature) {
-                    // Мягкие границы стран
-                    return { color: '#00bfff', weight: 2, opacity: 0.8, fillColor: '#00ffff', fillOpacity: 0.03 };
+                    return { color: '#00bfff', weight: 2, opacity: 0.8, fillOpacity: 0 };
                 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
@@ -129,45 +120,33 @@
             }).addTo(map);
 
             // Подписи вручную
-            L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([56.0, 60.0]).setContent("РОССИЯ").addTo(map);
+            L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([56.5, 45.0]).setContent("РОССИЯ").addTo(map);
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
-    // 2. ЯРКИЕ ГРАНИЦЫ РАЙОНОВ
+    // 2. ЯРКИЕ ГРАНИЦЫ РАЙОНОВ (ОБЛАСТЕЙ)
+    // Используем более надежный источник для регионов РФ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
             L.geoJSON(data, {
-                style: { color: '#00ffff', weight: 1.5, opacity: 0.9, fillOpacity: 0 }
+                style: { color: '#00ffff', weight: 1, opacity: 0.6, fillOpacity: 0 }
             }).addTo(map);
         }).catch(e => console.log("Границы регионов РФ не загрузились:", e));
 
-    fetch('https://raw.githubusercontent.com/org-scn-design-studio-community/sdkcommunitymaps/master/images/geojson/Ukraine.geojson')
-        .then(res => res.json())
-        .then(data => {
-            L.geoJSON(data, {
-                style: { color: '#00ffff', weight: 1.5, opacity: 0.9, fillOpacity: 0 }
-            }).addTo(map);
-        }).catch(e => console.log("Границы регионов Украины не загрузились:", e));
-
-    // 3. ЛИНИЯ РАЗДЕЛЕНИЯ (Условная линия фронта)
+    // 3. ЛИНИЯ РАЗДЕЛЕНИЯ (Пунктир)
     var frontlinePoints = [
-        [50.5, 35.5], // Точка на севере (район Харькова/Белгорода)
-        [48.5, 36.0], // Донецк
-        [47.5, 35.5], // Запорожье
-        [46.5, 33.5], // Херсон
-        [45.0, 33.5]  // Крым
+        [52.0, 34.0], // Север
+        [48.0, 37.5], 
+        [46.5, 33.5], 
+        [45.0, 33.5]  // Юг
     ];
 
     L.polyline(frontlinePoints, {
-        color: '#ff0000',      // Красный цвет
-        weight: 4,             // Толщина
-        opacity: 0.9,          // Прозрачность
-        dashArray: '10, 10'    // Пунктир
+        color: '#ff0000', weight: 3, opacity: 0.9, dashArray: '10, 10'
     }).addTo(map);
 
-
-    // ЛОГИКА ТОЧЕК И ЛЕНТЫ
+    // ЛОГИКА ТОЧЕК
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
