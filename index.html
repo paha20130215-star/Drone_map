@@ -57,18 +57,18 @@
         .icon-rocket { filter: drop-shadow(0 0 10px #8b0000) drop-shadow(0 0 20px #8b0000); }
         .icon-warning { filter: drop-shadow(0 0 10px #ffcc00) drop-shadow(0 0 20px #ffcc00); }
 
+        /* ВОДЯНОЙ ЗНАК */
         #map-watermark {
             position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; 
-            background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='200px' height='200px'><text x='50%' y='50%' transform='rotate(-30 100 100)' fill='rgba(255,255,255,0.06)' font-size='24' font-weight='bold' font-family='sans-serif' text-anchor='middle'>ВАШ САЙТ</text></svg>");
+            background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='300px' height='300px'><text x='50%' y='50%' transform='rotate(-30 150 150)' fill='rgba(255,255,255,0.05)' font-size='22' font-weight='bold' font-family='sans-serif' text-anchor='middle'>https://drone-map-1.onrender.com/</text></svg>");
             background-repeat: repeat;
         }
         
         .country-label {
             font-size: 18px; font-weight: 900; color: #00ffff;
-            text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff, 0 0 30px #00ffff, 2px 2px 4px #000;
+            text-shadow: 0 0 8px #00ffff, 0 0 15px #00ffff, 2px 2px 4px #000;
             background: transparent; border: none; box-shadow: none; letter-spacing: 2px;
         }
-        .neon-border-inner { filter: drop-shadow(0px 0px 5px #ffffff); }
     </style>
 </head>
 <body>
@@ -76,7 +76,6 @@
 <div id="controls">
     <div class="status"><div class="dot"></div> Угроз: <span id="count">0</span></div>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <!-- ВАША ССЫЛКА НА MAX -->
         <a href="https://max.ru/join/y2kRIUFkSI3heKoxmEpx3brNAe4XSo9aQZckoBqHEWo" target="_blank" class="btn btn-max">📢 MAX</a>
         <button class="btn btn-purple" onclick="toggleLegend()">🎨 Легенда</button>
         <button class="btn btn-blue" onclick="toggleFeed()">📋 Лента</button>
@@ -107,7 +106,7 @@
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
 
-    // ГРАНИЦЫ И РЕГИОНЫ
+    // 1. ГРАНИЦЫ СТРАН И МАСКА
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -119,19 +118,56 @@
 
             L.geoJSON(targetCountries, {
                 style: function(feature) {
-                    return { color: '#ffffff', weight: 4, opacity: 1, fillColor: '#00ffff', fillOpacity: 0.05, className: 'neon-border-inner' };
+                    // Мягкие границы стран
+                    return { color: '#00bfff', weight: 2, opacity: 0.8, fillColor: '#00ffff', fillOpacity: 0.03 };
                 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
-                    
-                    layer.bindTooltip(countryName, { permanent: true, direction: "center", className: "country-label" }).openTooltip();
-                    
                     var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b><br>Угроз не зафиксировано.' : 'Статус: <b>Тревожно</b><br>Зафиксированы БПЛА.';
-                    layer.bindPopup(`<div style="font-family:sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#e74c3c;">${countryName}</h3><p style="margin:0;">${regionInfo}</p><p style="margin-top:10px; font-size:12px; color:#888;">Нажмите, чтобы закрыть</p></div>`);
+                    layer.bindPopup(`<div style="font-family:sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#e74c3c;">${countryName}</h3><p style="margin:0;">${regionInfo}</p></div>`);
                 }
             }).addTo(map);
+
+            // Подписи вручную
+            L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([56.0, 60.0]).setContent("РОССИЯ").addTo(map);
+            L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
+    // 2. ЯРКИЕ ГРАНИЦЫ РАЙОНОВ
+    fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
+        .then(res => res.json())
+        .then(data => {
+            L.geoJSON(data, {
+                style: { color: '#00ffff', weight: 1.5, opacity: 0.9, fillOpacity: 0 }
+            }).addTo(map);
+        }).catch(e => console.log("Границы регионов РФ не загрузились:", e));
+
+    fetch('https://raw.githubusercontent.com/org-scn-design-studio-community/sdkcommunitymaps/master/images/geojson/Ukraine.geojson')
+        .then(res => res.json())
+        .then(data => {
+            L.geoJSON(data, {
+                style: { color: '#00ffff', weight: 1.5, opacity: 0.9, fillOpacity: 0 }
+            }).addTo(map);
+        }).catch(e => console.log("Границы регионов Украины не загрузились:", e));
+
+    // 3. ЛИНИЯ РАЗДЕЛЕНИЯ (Условная линия фронта)
+    var frontlinePoints = [
+        [50.5, 35.5], // Точка на севере (район Харькова/Белгорода)
+        [48.5, 36.0], // Донецк
+        [47.5, 35.5], // Запорожье
+        [46.5, 33.5], // Херсон
+        [45.0, 33.5]  // Крым
+    ];
+
+    L.polyline(frontlinePoints, {
+        color: '#ff0000',      // Красный цвет
+        weight: 4,             // Толщина
+        opacity: 0.9,          // Прозрачность
+        dashArray: '10, 10'    // Пунктир
+    }).addTo(map);
+
+
+    // ЛОГИКА ТОЧЕК И ЛЕНТЫ
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
@@ -140,10 +176,8 @@
     function getIcon(type) {
         var emoji = '⚠️';
         var colorClass = 'icon-warning'; 
-        
         if (type === 'rocket') { emoji = '🚀'; colorClass = 'icon-rocket'; } 
         else if (type === 'drone') { emoji = '🛸'; colorClass = 'icon-drone'; }
-        
         return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${emoji}</div>`, className: '', iconSize: [30, 30], iconAnchor: [15, 15] });
     }
 
