@@ -56,7 +56,7 @@
 
         #map-watermark { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='300px' height='300px'><text x='50%' y='50%' transform='rotate(-30 150 150)' fill='rgba(255,255,255,0.04)' font-size='20' font-weight='900' font-family='sans-serif' text-anchor='middle'>https://drone-map-1.onrender.com/</text></svg>"); background-repeat: repeat; }
         
-        .country-label { font-size: 22px; font-weight: 900; color: #ffffff; text-shadow: 0 0 15px #00bfff, 0 0 30px #00bfff, 2px 2px 5px #000; background: transparent; border: none; box-shadow: none; letter-spacing: 3px; }
+        .country-label { font-size: 22px; font-weight: 900; color: #ffffff; text-shadow: 0 0 15px #00bfff, 0 0 30px #00bfff, 2px 2px 5px #000; background: transparent; border: none; box-shadow: none; letter-spacing: 3px; z-index: 1000; }
     </style>
 </head>
 <body>
@@ -93,10 +93,21 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 }).addTo(map);
+    // СТАБИЛЬНАЯ КАРТА ОТ CARTO (DARK MATTER) - БЕЗ КЛЮЧЕЙ
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 19
+    }).addTo(map);
 
-    var darkMaskLayer;
-    // 1. ЗАГРУЗКА ГРАНИЦ И ЗАТЕМНЕНИЕ СОСЕДЕЙ
+    // Убираем фильтр инверсии, так как карта CartoDB уже темная
+    var style = document.createElement('style');
+    style.innerHTML = '.leaflet-layer { filter: none !important; }';
+    document.head.appendChild(style);
+
+    var darkMaskLayer; 
+
+    // 1. ГРАНИЦЫ СТРАН
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -109,14 +120,14 @@
             L.geoJSON(targetCountries, {
                 style: function(feature) {
                     if (feature.properties.name === 'Ukraine') {
-                        return { color: '#ff0000', weight: 3, opacity: 0.8, dashArray: '5, 5', fillOpacity: 0 };
+                        return { color: '#ff0000', weight: 2, opacity: 0.6, fillOpacity: 0 }; 
                     }
-                    return { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 };
+                    return { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 }; 
                 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
                     var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b>' : 'Статус: <b>Тревожно</b>';
-                    layer.bindPopup(<div style="font-family:'Montserrat',sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#ff4b2b;">${countryName}</h3><p style="margin:0; font-size:14px; color:#333;">${regionInfo}</p></div>);
+                    layer.bindPopup(`<div style="font-family:'Montserrat',sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#ff4b2b;">${countryName}</h3><p style="margin:0; font-size:14px; color:#333;">${regionInfo}</p></div>`);
                 }
             }).addTo(map);
 
@@ -129,24 +140,20 @@
         .then(res => res.json())
         .then(data => {
             L.geoJSON(data, {
-                style: { color: '#00ffff', weight: 1, opacity: 0.5, fillOpacity: 0 }
+                style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // 3. АВТОМАТИЧЕСКАЯ ЛИНИЯ ФРОНТА (С ПРОЕКТА DEEPSTATE)
+    // 3. ЛИНИЯ ФРОНТА (АВТОМАТИЧЕСКАЯ)
     fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
         .then(res => res.json())
         .then(data => {
             L.geoJSON(data, {
-                style: {
-                    color: '#ff0000', weight: 3, opacity: 0.9, fillColor: '#ff0000', fillOpacity: 0.1, dashArray: '10, 10'
-                }
+                style: { color: '#ff0000', weight: 4, opacity: 0.9, fillOpacity: 0, dashArray: '10, 10' }
             }).addTo(map);
-        })
-        .catch(err => console.log('Не удалось загрузить линию фронта:', err));
+        }).catch(err => console.log('Линия фронта не загрузилась:', err));
 
-
-    // СКРЫТИЕ МАСКИ ПРИ ПРИБЛИЖЕНИИ
+    // СКРЫТИЕ МАСКИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -155,7 +162,7 @@
         }
     });
 
-    // ТОЧКИ И ЛЕНТА
+    // ТОЧКИ
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
@@ -166,7 +173,7 @@
         var colorClass = 'icon-warning'; 
         if (type === 'rocket') { emoji = '🚀'; colorClass = 'icon-rocket'; } 
         else if (type === 'drone') { emoji = '🛸'; colorClass = 'icon-drone'; }
-        return L.divIcon({ html: <div class="custom-icon ${colorClass}">${emoji}</div>, className: '', iconSize: [32, 32], iconAnchor: [16, 16] });
+        return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${emoji}</div>`, className: '', iconSize: [32, 32], iconAnchor: [16, 16] });
     }
 
     function load() {
@@ -174,6 +181,7 @@
             var dataString = JSON.stringify(data);
             if (dataString === lastDataString) return;
             lastDataString = dataString;
+
             currentMarkers.forEach(m => map.removeLayer(m));
             currentMarkers = [];
             var feedContent = document.getElementById('feed-content');
@@ -187,13 +195,13 @@
 
             var reversedData = [...data].reverse();
             reversedData.forEach(m => {
-                var marker = L.marker([m.lat, m.lon], {icon: getIcon(m.type)}).bindPopup(<b>${m.text}</b>).addTo(map);
+                var marker = L.marker([m.lat, m.lon], {icon: getIcon(m.type)}).bindPopup(`<b>${m.text}</b>`).addTo(map);
                 currentMarkers.push(marker);
 
                 var time = new Date().toLocaleTimeString();
                 var feedItem = document.createElement('div');
                 feedItem.className = 'event-item';
-                feedItem.innerHTML = <div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>;
+                feedItem.innerHTML = `<div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
                 feedContent.appendChild(feedItem);
             });
         });
