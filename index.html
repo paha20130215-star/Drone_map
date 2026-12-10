@@ -11,6 +11,7 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: 'Montserrat', sans-serif; overflow: hidden; background: #0a0a0a; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #0a0a0a; }
         
+        /* Делаем карту темной и убираем лишние цвета через фильтр */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(110%); }
         
         #controls { 
@@ -91,15 +92,18 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+    // Инициализация карты
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+    // КАРТА БЕЗ НАЗВАНИЙ (light_nolabels) - на ней нет ни одной надписи стран/городов
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', { 
         maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
     }).addTo(map);
 
     var darkMaskLayer; 
     var frontlineLayer; 
 
+    // 1. ГРАНИЦЫ СТРАН (ЗАТЕМНЕНИЕ СОСЕДЕЙ)
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -127,6 +131,7 @@
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
+    // 2. ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
@@ -135,6 +140,7 @@
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
+    // 3. ЛИНИЯ ФРОНТА (АВТООБНОВЛЕНИЕ)
     function loadFrontline() {
         fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
             .then(res => res.json())
@@ -150,6 +156,7 @@
     loadFrontline();
     setInterval(loadFrontline, 600000);
 
+    // СКРЫТИЕ МАСКИ ПРИ ПРИБЛИЖЕНИИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -158,6 +165,7 @@
         }
     });
 
+    // 4. ТОЧКИ И ЛЕНТА НОВОСТЕЙ
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
