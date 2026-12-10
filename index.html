@@ -11,7 +11,6 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: 'Montserrat', sans-serif; overflow: hidden; background: #0a0a0a; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #0a0a0a; }
         
-        /* Темная карта через инверсию OSM */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(110%); }
         
         #controls { 
@@ -33,13 +32,10 @@
         .btn-purple { background: linear-gradient(135deg, #8e2de2, #4a00e0); }
         .btn-max { background: linear-gradient(135deg, #4a90e2, #2962ff); }
 
-        /* Меню условных обозначений */
         #legend-menu { position: absolute; top: 90px; left: 15px; z-index: 1001; background: linear-gradient(135deg, rgba(30,30,30,0.95), rgba(10,10,10,0.95)); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 20px; color: white; display: none; box-shadow: 0 10px 40px rgba(0,0,0,0.8); width: 250px; backdrop-filter: blur(15px); }
         #legend-menu h4 { margin: 0 0 15px 0; font-size: 14px; text-transform: uppercase; color: #00bfff; letter-spacing: 1px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
         .legend-item { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; font-weight: 600; }
         .legend-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 10px currentColor; }
-        
-        /* Стиль пунктирной линии в меню (красно-бордовый) */
         .legend-line { width: 24px; height: 0; border-top: 3px dashed #8b0000; box-shadow: 0 0 8px #8b0000; }
         
         #feed { position: absolute; top: 90px; right: 15px; bottom: 15px; width: 320px; max-width: 85vw; z-index: 1000; background: linear-gradient(180deg, rgba(20,20,20,0.95), rgba(5,5,5,0.98)); color: white; overflow-y: auto; padding: 0 15px 15px 15px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1); transform: translateX(120%); transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: -5px 0 30px rgba(0,0,0,0.5); backdrop-filter: blur(10px); }
@@ -80,7 +76,6 @@
     <div class="legend-item"><div class="legend-dot" style="color: #ff0000; background: #ff0000;"></div> БПЛА (Дроны)</div>
     <div class="legend-item"><div class="legend-dot" style="color: #8b0000; background: #8b0000;"></div> Ракетная опасность</div>
     <div class="legend-item"><div class="legend-dot" style="color: #ffcc00; background: #ffcc00;"></div> Внимание / Тревога</div>
-    <!-- Исправленная линия фронта -->
     <div class="legend-item"><div class="legend-line"></div> Линия фронта (Live)</div>
 </div>
 
@@ -98,15 +93,13 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-    // 1. КАРТА OPENSTREETMAP
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
         maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
     }).addTo(map);
 
     var darkMaskLayer; 
-    var frontlineLayer; // Переменная для линии фронта
+    var frontlineLayer; 
 
-    // 2. ГРАНИЦЫ СТРАН
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -119,9 +112,9 @@
             L.geoJSON(targetCountries, {
                 style: function(feature) {
                     if (feature.properties.name === 'Ukraine') {
-                        return { color: '#8b0000', weight: 2, opacity: 0.6, fillOpacity: 0 }; // Красная граница УКР
+                        return { color: '#8b0000', weight: 2, opacity: 0.6, fillOpacity: 0 }; 
                     }
-                    return { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 }; // Синяя граница РФ
+                    return { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 }; 
                 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
@@ -134,7 +127,6 @@
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
-    // 3. ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
@@ -143,35 +135,21 @@
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // 4. ЛИНИЯ ФРОНТА (АВТООБНОВЛЕНИЕ)
     function loadFrontline() {
         fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
             .then(res => res.json())
             .then(data => {
-                // Если старый слой есть, удаляем его с карты
-                if (frontlineLayer) {
-                    map.removeLayer(frontlineLayer);
-                }
-                // Рисуем новый
+                if (frontlineLayer) { map.removeLayer(frontlineLayer); }
                 frontlineLayer = L.geoJSON(data, {
-                    style: { 
-                        color: '#8b0000',     // Красно-бордовый
-                        weight: 4,            // Толстая
-                        opacity: 0.9,         // Яркая
-                        fillOpacity: 0,       // Без заливки
-                        dashArray: '10, 10'   // ПУНКТИР
-                    }
+                    style: { color: '#8b0000', weight: 4, opacity: 0.9, fillOpacity: 0, dashArray: '10, 10' }
                 }).addTo(map);
             })
             .catch(err => console.log('Линия фронта не загрузилась:', err));
     }
 
-    // Загружаем при старте
     loadFrontline();
-    // И обновляем каждые 10 минут (600 000 миллисекунд)
     setInterval(loadFrontline, 600000);
 
-    // СКРЫТИЕ МАСКИ ПРИ ПРИБЛИЖЕНИИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -180,7 +158,6 @@
         }
     });
 
-    // ТОЧКИ И ЛЕНТА
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
