@@ -58,7 +58,6 @@
         
         .country-label { font-size: 22px; font-weight: 900; color: #ffffff; text-shadow: 0 0 15px #00bfff, 0 0 30px #00bfff, 2px 2px 5px #000; background: transparent; border: none; box-shadow: none; letter-spacing: 3px; z-index: 1000; }
         
-        /* Стили для всплывающего окна */
         .popup-content { font-family: 'Montserrat', sans-serif; text-align: center; max-height: 200px; overflow-y: auto; }
         .popup-content h3 { margin: 0 0 10px 0; color: #ff4b2b; font-size: 18px; }
         .popup-content .event-list { text-align: left; font-size: 13px; color: #333; margin-top: 10px; }
@@ -105,10 +104,14 @@
 
     var darkMaskLayer; 
     var frontlineLayer; 
-    var countryLayers = {}; // Хранилище слоев стран для обновления попапов
-    var activeThreatsData = []; // Глобальное хранилище текущих угроз
+    var countryLayers = {}; 
+    var activeThreatsData = []; 
+    
+    // Сюда будем сохранять слои регионов для подсветки
+    var russiaRegionsLayer;
+    var ukraineRegionsLayer; 
 
-    // 1. ЗАГРУЗКА ГРАНИЦ И СОЗДАНИЕ ПОПАПОВ
+    // 1. ЗАГРУЗКА ГРАНИЦ СТРАН
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -128,14 +131,8 @@
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
                     countryLayers[countryName] = layer;
-                    
-                    // Инициализируем пустой попап (он будет обновляться при клике)
                     layer.bindPopup(`<div class="popup-content" id="popup-${countryName}">Загрузка...</div>`);
-                    
-                    // При клике обновляем данные в попапе
-                    layer.on('click', function() {
-                        updatePopup(countryName);
-                    });
+                    layer.on('click', function() { updatePopup(countryName); });
                 }
             }).addTo(map);
 
@@ -143,12 +140,26 @@
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
-    // 2. ГРАНИЦЫ РЕГИОНОВ
+    // 2. ЗАГРУЗКА РЕГИОНОВ (ДЛЯ ПОДСВЕТКИ)
+    // Сначала загружаем регионы РФ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
-            L.geoJSON(data, { style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 } }).addTo(map);
-        }).catch(e => console.log("Границы регионов не загрузились:", e));
+            russiaRegionsLayer = L.geoJSON(data, {
+                style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
+            }).addTo(map);
+        }).catch(e => console.log("Границы регионов РФ не загрузились:", e));
+
+    // Загружаем регионы Украины (если есть открытый файл, иначе используем условную сетку)
+    // Используем облегченный GeoJSON для областей Украины
+    fetch('https://raw.githubusercontent.com/org-scn-design-studio-community/sdkcommunitymaps/master/images/geojson/Ukraine.geojson')
+        .then(res => res.json())
+        .then(data => {
+            ukraineRegionsLayer = L.geoJSON(data, {
+                style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
+            }).addTo(map);
+        }).catch(e => console.log("Границы регионов УКР не загрузились:", e));
+
 
     // 3. ЛИНИЯ ФРОНТА
     function loadFrontline() {
@@ -164,7 +175,6 @@
     loadFrontline();
     setInterval(loadFrontline, 600000);
 
-    // СКРЫТИЕ МАСКИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -173,15 +183,49 @@
         }
     });
 
-    // ФУНКЦИЯ ОБНОВЛЕНИЯ ПОПАПА
+    // ФУНКЦИЯ ПОДСВЕТКИ РЕГИОНОВ
+    function highlightRegions() {
+        // Сбрасываем стили всех регионов перед обновлением
+        if (russiaRegionsLayer) {
+            russiaRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' });
+        }
+        if (ukraineRegionsLayer) {
+            ukraineRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' });
+        }
+
+        // Проверяем каждую активную угрозу
+        activeThreatsData.forEach(threat => {
+            var point = L.latLng(threat.lat, threat.lon);
+            var fillColor = threat.type === 'rocket' ? '#8b0000' : (threat.type === 'drone' ? '#ff0000' : '#ffcc00');
+
+            // Проверяем, попадает ли точка в регион РФ
+            if (russiaRegionsLayer) {
+                russiaRegionsLayer.eachLayer(function(layer) {
+                    if (layer.getBounds().contains(point)) {
+                        layer.setStyle({ fillColor: fillColor, fillOpacity: 0.3 });
+                    }
+                });
+            }
+
+            // Проверяем, попадает ли точка в регион УКР
+            if (ukraineRegionsLayer) {
+                ukraineRegionsLayer.eachLayer(function(layer) {
+                    if (layer.getBounds().contains(point)) {
+                        layer.setStyle({ fillColor: fillColor, fillOpacity: 0.3 });
+                    }
+                });
+            }
+        });
+    }
+
+    // ФУНКЦИЯ ОБНОВЛЕНИЯ ПОПАПА (ПРИ КЛИКЕ НА СТРАНУ)
     function updatePopup(countryName) {
         var popupDiv = document.getElementById('popup-' + countryName);
         if (!popupDiv) return;
 
-        // Фильтруем угрозы, которые находятся в этой стране (очень примерно по координатам)
         var threatsInCountry = activeThreatsData.filter(m => {
-            if (countryName === 'РОССИЯ') return m.lat > 45; // Условная граница РФ
-            if (countryName === 'УКРАИНА') return m.lat < 52 && m.lat > 44 && m.lon > 22 && m.lon < 40; // Условные границы УКР
+            if (countryName === 'РОССИЯ') return m.lat > 45;
+            if (countryName === 'УКРАИНА') return m.lat < 52 && m.lat > 44 && m.lon > 22 && m.lon < 40;
             return false;
         });
 
@@ -189,10 +233,8 @@
             popupDiv.innerHTML = `<h3 style="color: #00ff88;">${countryName}</h3><p style="color: #333;">Статус: <b>Спокойно</b><br>Активных угроз нет.</p>`;
         } else {
             var html = `<h3>${countryName}</h3><p style="color: #e74c3c;">Статус: <b>ТРЕВОГА</b> (${threatsInCountry.length} угроз)</p><div class="event-list">`;
-            
             threatsInCountry.forEach(t => {
                 var typeText = t.type === 'rocket' ? '🚀 Ракета' : (t.type === 'drone' ? '🛸 БПЛА' : '⚠️ Тревога');
-                // Берем первые 50 символов текста
                 var shortText = t.text.length > 50 ? t.text.substring(0, 50) + '...' : t.text;
                 html += `<div><b>${typeText}:</b> ${shortText}</div>`;
             });
@@ -205,7 +247,6 @@
     var currentMarkers = [];
     var lastDataString = "";
 
-    // SVG иконки
     var droneSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L14 6H18L16 10H20V14H16L18 18H14L12 22L10 18H6L8 14H4V10H8L6 6H10L12 2Z" fill="#ff0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>`;
     var rocketSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C12 2 17 6 17 12C17 16.5 14.5 19 12 22C9.5 19 7 16.5 7 12C7 6 12 2 12 2Z" fill="#8b0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="9" r="2" fill="#fff"/><path d="M9 17L6 22M15 17L18 22" stroke="#8b0000" stroke-width="2"/></svg>`;
     var warningSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L1 21H23L12 2Z" fill="#ffcc00" stroke="#ffffff" stroke-width="1.5"/><path d="M12 9V15M12 18V19" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>`;
@@ -218,14 +259,13 @@
         return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${svg}</div>`, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
     }
 
-    // ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ
     function load() {
         fetch(SERVER + "/markers").then(r=>r.json()).then(data=>{
             var dataString = JSON.stringify(data);
             if (dataString === lastDataString) return;
             lastDataString = dataString;
 
-            activeThreatsData = data; // Сохраняем для попапов
+            activeThreatsData = data;
 
             currentMarkers.forEach(m => map.removeLayer(m));
             currentMarkers = [];
@@ -235,6 +275,7 @@
 
             if (data.length === 0) {
                 feedContent.innerHTML = '<div style="color:#888; text-align:center; margin-top:20px; font-weight:600;">Нет активных угроз</div>';
+                highlightRegions(); // Сбросить подсветку, если угроз нет
                 return;
             }
 
@@ -250,6 +291,9 @@
                 feedItem.innerHTML = `<div class="event-icon">${feedIcon}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
                 feedContent.appendChild(feedItem);
             });
+
+            // Вызываем подсветку регионов после загрузки точек
+            highlightRegions();
         });
     }
 
