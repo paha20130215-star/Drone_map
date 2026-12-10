@@ -11,7 +11,6 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: 'Montserrat', sans-serif; overflow: hidden; background: #0a0a0a; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #0a0a0a; }
         
-        /* ТЕМНЫЙ ФИЛЬТР (делает OSM темной) */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(110%); }
         
         #controls { 
@@ -50,10 +49,11 @@
         .event-time { color: #888; font-size: 11px; margin-bottom: 6px; font-weight: 800; text-transform: uppercase; }
         .event-text { font-size: 14px; line-height: 1.5; color: #eee; font-weight: 600; }
         
-        .custom-icon { font-size: 32px; text-align: center; line-height: 32px; }
-        .icon-drone { filter: drop-shadow(0 0 15px #ff0000) drop-shadow(0 0 30px #ff0000); }
-        .icon-rocket { filter: drop-shadow(0 0 15px #8b0000) drop-shadow(0 0 30px #8b0000); }
-        .icon-warning { filter: drop-shadow(0 0 15px #ffcc00) drop-shadow(0 0 30px #ffcc00); }
+        /* СТИЛИ ДЛЯ КАРТИНОК (SVG) */
+        .custom-icon { width: 40px; height: 40px; text-align: center; }
+        .icon-drone svg { filter: drop-shadow(0 0 10px #ff0000); width: 100%; height: 100%; }
+        .icon-rocket svg { filter: drop-shadow(0 0 10px #8b0000); width: 100%; height: 100%; }
+        .icon-warning svg { filter: drop-shadow(0 0 10px #ffcc00); width: 100%; height: 100%; }
 
         #map-watermark { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='300px' height='300px'><text x='50%' y='50%' transform='rotate(-30 150 150)' fill='rgba(255,255,255,0.04)' font-size='20' font-weight='900' font-family='sans-serif' text-anchor='middle'>https://drone-map-1.onrender.com/</text></svg>"); background-repeat: repeat; }
         
@@ -92,10 +92,9 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-    // Разрешаем двигать карту куда угодно
     var map = L.map('map', { zoomControl: false, minZoom: 3 }).setView([55.0, 40.0], 4); 
 
-    // БАЗОВЫЙ OPENSTREETMAP (100% БЕЗ КЛЮЧЕЙ)
+    // Чистая карта OSM
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
         maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
     }).addTo(map);
@@ -103,7 +102,7 @@
     var darkMaskLayer; 
     var frontlineLayer; 
 
-    // 1. ЗАТЕМНЕНИЕ СОСЕДЕЙ
+    // 1. ГРАНИЦЫ И ЗАТЕМНЕНИЕ
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -149,14 +148,12 @@
                 frontlineLayer = L.geoJSON(data, {
                     style: { color: '#8b0000', weight: 4, opacity: 0.9, fillOpacity: 0, dashArray: '10, 10' }
                 }).addTo(map);
-            })
-            .catch(err => console.log('Линия фронта не загрузилась:', err));
+            }).catch(err => console.log('Линия фронта не загрузилась:', err));
     }
 
     loadFrontline();
     setInterval(loadFrontline, 600000);
 
-    // СКРЫТИЕ МАСКИ ПРИ ПРИБЛИЖЕНИИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -165,18 +162,31 @@
         }
     });
 
-    // 4. ТОЧКИ И ЛЕНТА
+    // 4. НОВЫЕ КРАСИВЫЕ ИКОНКИ В ФОРМАТЕ SVG (КАРТИНКИ)
+    var droneSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L14 6H18L16 10H20V14H16L18 18H14L12 22L10 18H6L8 14H4V10H8L6 6H10L12 2Z" fill="#ff0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>`;
+    
+    var rocketSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C12 2 17 6 17 12C17 16.5 14.5 19 12 22C9.5 19 7 16.5 7 12C7 6 12 2 12 2Z" fill="#8b0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="9" r="2" fill="#fff"/><path d="M9 17L6 22M15 17L18 22" stroke="#8b0000" stroke-width="2"/></svg>`;
+    
+    var warningSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L1 21H23L12 2Z" fill="#ffcc00" stroke="#ffffff" stroke-width="1.5"/><path d="M12 9V15M12 18V19" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>`;
+
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
     var isFeedOpen = false;
 
     function getIcon(type) {
-        var emoji = '⚠️';
+        var svg = warningSVG;
         var colorClass = 'icon-warning'; 
-        if (type === 'rocket') { emoji = '🚀'; colorClass = 'icon-rocket'; } 
-        else if (type === 'drone') { emoji = '🛸'; colorClass = 'icon-drone'; }
-        return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${emoji}</div>`, className: '', iconSize: [32, 32], iconAnchor: [16, 16] });
+        
+        if (type === 'rocket') { svg = rocketSVG; colorClass = 'icon-rocket'; } 
+        else if (type === 'drone') { svg = droneSVG; colorClass = 'icon-drone'; }
+        
+        return L.divIcon({ 
+            html: `<div class="custom-icon ${colorClass}">${svg}</div>`, 
+            className: '', 
+            iconSize: [40, 40], 
+            iconAnchor: [20, 20] 
+        });
     }
 
     function load() {
@@ -204,16 +214,16 @@
                 var time = new Date().toLocaleTimeString();
                 var feedItem = document.createElement('div');
                 feedItem.className = 'event-item';
-                feedItem.innerHTML = `<div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
+                
+                // Для ленты оставим эмодзи, так как SVG там смотрится громоздко
+                var feedIcon = '⚠️';
+                if (m.type === 'rocket') feedIcon = '🚀';
+                if (m.type === 'drone') feedIcon = '🛸';
+                
+                feedItem.innerHTML = `<div class="event-icon">${feedIcon}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
                 feedContent.appendChild(feedItem);
             });
         });
-    }
-
-    function getIconEmoji(type) {
-        if (type === 'rocket') return '🚀';
-        if (type === 'drone') return '🛸';
-        return '⚠️';
     }
 
     function clearMap() { if(confirm("Очистить все точки на карте?")) { fetch(SERVER + "/clear", { method: 'POST' }).then(() => { lastDataString = ""; load(); }); } }
