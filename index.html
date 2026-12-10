@@ -11,7 +11,8 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: 'Montserrat', sans-serif; overflow: hidden; background: #0a0a0a; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #0a0a0a; }
         
-        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(110%); }
+        /* ДЕЛАЕМ КАРТУ ТЕМНОЙ ЧЕРЕЗ CSS */
+        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(110%); }
         
         #controls { 
             position: absolute; top: 15px; left: 15px; right: 15px; z-index: 1000; 
@@ -93,17 +94,12 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3, maxBounds: [[35.0, 15.0], [75.0, 180.0]], maxBoundsViscosity: 1.0 }).setView([55.0, 40.0], 4); 
 
-    // СТАБИЛЬНАЯ КАРТА ОТ CARTO (DARK MATTER) - БЕЗ КЛЮЧЕЙ
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19
+    // ИСПОЛЬЗУЕМ ТОЛЬКО OPENSTREETMAP (БЕЗ КЛЮЧЕЙ)
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+        maxZoom: 19, 
+        updateWhenIdle: true, 
+        keepBuffer: 2 
     }).addTo(map);
-
-    // Убираем фильтр инверсии, так как карта CartoDB уже темная
-    var style = document.createElement('style');
-    style.innerHTML = '.leaflet-layer { filter: none !important; }';
-    document.head.appendChild(style);
 
     var darkMaskLayer; 
 
@@ -144,7 +140,7 @@
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // 3. ЛИНИЯ ФРОНТА (АВТОМАТИЧЕСКАЯ)
+    // 3. ЛИНИЯ ФРОНТА
     fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
         .then(res => res.json())
         .then(data => {
