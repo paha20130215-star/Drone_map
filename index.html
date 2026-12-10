@@ -76,7 +76,7 @@
     <div class="legend-item"><div class="legend-dot" style="color: #ff0000; background: #ff0000;"></div> БПЛА (Дроны)</div>
     <div class="legend-item"><div class="legend-dot" style="color: #8b0000; background: #8b0000;"></div> Ракетная опасность</div>
     <div class="legend-item"><div class="legend-dot" style="color: #ffcc00; background: #ffcc00;"></div> Внимание / Тревога</div>
-    <div class="legend-item"><div class="legend-line"></div> Граница фронта</div>
+    <div class="legend-item"><div class="legend-line"></div> Линия фронта</div>
 </div>
 
 <div id="map"></div>
@@ -95,8 +95,8 @@
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 }).addTo(map);
 
-    var darkMaskLayer; 
-
+    var darkMaskLayer;
+    // 1. ЗАГРУЗКА ГРАНИЦ И ЗАТЕМНЕНИЕ СОСЕДЕЙ
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -107,11 +107,16 @@
 
             var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
             L.geoJSON(targetCountries, {
-                style: { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 },
+                style: function(feature) {
+                    if (feature.properties.name === 'Ukraine') {
+                        return { color: '#ff0000', weight: 3, opacity: 0.8, dashArray: '5, 5', fillOpacity: 0 };
+                    }
+                    return { color: '#00bfff', weight: 2.5, opacity: 0.9, fillOpacity: 0 };
+                },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
-                    var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b><br>Угроз не зафиксировано.' : 'Статус: <b>Тревожно</b><br>Зафиксированы БПЛА.';
-                    layer.bindPopup(`<div style="font-family:'Montserrat',sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#ff4b2b;">${countryName}</h3><p style="margin:0; font-size:14px; color:#333;">${regionInfo}</p></div>`);
+                    var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b>' : 'Статус: <b>Тревожно</b>';
+                    layer.bindPopup(<div style="font-family:'Montserrat',sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#ff4b2b;">${countryName}</h3><p style="margin:0; font-size:14px; color:#333;">${regionInfo}</p></div>);
                 }
             }).addTo(map);
 
@@ -119,6 +124,7 @@
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
+    // 2. ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
@@ -127,24 +133,20 @@
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // ИСПРАВЛЕННАЯ ЛИНИЯ ФРОНТА (Точно по границе)
-    var frontlinePoints = [
-        [52.3, 31.0],  // Север (Беларусь)
-        [51.5, 34.0],  // Сумы
-        [50.0, 36.2],  // Харьков
-        [48.5, 38.0],  // Донецк
-        [47.0, 38.0],  // Мариуполь
-        [46.0, 34.5],  // Мелитополь
-        [45.3, 35.0],  // Крым (север)
-        [44.5, 33.5]   // Крым (юг)
-    ];
-
-    L.polyline(frontlinePoints, {
-        color: '#ff0000', weight: 4, opacity: 1, dashArray: '10, 10',
-        className: 'frontline-glow'
-    }).addTo(map);
+    // 3. АВТОМАТИЧЕСКАЯ ЛИНИЯ ФРОНТА (С ПРОЕКТА DEEPSTATE)
+    fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
+        .then(res => res.json())
+        .then(data => {
+            L.geoJSON(data, {
+                style: {
+                    color: '#ff0000', weight: 3, opacity: 0.9, fillColor: '#ff0000', fillOpacity: 0.1, dashArray: '10, 10'
+                }
+            }).addTo(map);
+        })
+        .catch(err => console.log('Не удалось загрузить линию фронта:', err));
 
 
+    // СКРЫТИЕ МАСКИ ПРИ ПРИБЛИЖЕНИИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -153,6 +155,7 @@
         }
     });
 
+    // ТОЧКИ И ЛЕНТА
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
@@ -163,7 +166,7 @@
         var colorClass = 'icon-warning'; 
         if (type === 'rocket') { emoji = '🚀'; colorClass = 'icon-rocket'; } 
         else if (type === 'drone') { emoji = '🛸'; colorClass = 'icon-drone'; }
-        return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${emoji}</div>`, className: '', iconSize: [32, 32], iconAnchor: [16, 16] });
+        return L.divIcon({ html: <div class="custom-icon ${colorClass}">${emoji}</div>, className: '', iconSize: [32, 32], iconAnchor: [16, 16] });
     }
 
     function load() {
@@ -171,7 +174,6 @@
             var dataString = JSON.stringify(data);
             if (dataString === lastDataString) return;
             lastDataString = dataString;
-
             currentMarkers.forEach(m => map.removeLayer(m));
             currentMarkers = [];
             var feedContent = document.getElementById('feed-content');
@@ -185,13 +187,13 @@
 
             var reversedData = [...data].reverse();
             reversedData.forEach(m => {
-                var marker = L.marker([m.lat, m.lon], {icon: getIcon(m.type)}).bindPopup(`<b>${m.text}</b>`).addTo(map);
+                var marker = L.marker([m.lat, m.lon], {icon: getIcon(m.type)}).bindPopup(<b>${m.text}</b>).addTo(map);
                 currentMarkers.push(marker);
 
                 var time = new Date().toLocaleTimeString();
                 var feedItem = document.createElement('div');
                 feedItem.className = 'event-item';
-                feedItem.innerHTML = `<div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
+                feedItem.innerHTML = <div class="event-icon">${getIconEmoji(m.type)}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>;
                 feedContent.appendChild(feedItem);
             });
         });
@@ -210,9 +212,5 @@
     load();
     setInterval(load, 10000);
 </script>
-
-<style>
-    .frontline-glow { filter: drop-shadow(0px 0px 8px #ff0000) drop-shadow(0px 0px 15px #ff0000); }
-</style>
 </body>
 </html>
