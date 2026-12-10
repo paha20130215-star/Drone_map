@@ -49,7 +49,6 @@
         .event-time { color: #888; font-size: 11px; margin-bottom: 6px; font-weight: 800; text-transform: uppercase; }
         .event-text { font-size: 14px; line-height: 1.5; color: #eee; font-weight: 600; }
         
-        /* СТИЛИ ДЛЯ КАРТИНОК (SVG) */
         .custom-icon { width: 40px; height: 40px; text-align: center; }
         .icon-drone svg { filter: drop-shadow(0 0 10px #ff0000); width: 100%; height: 100%; }
         .icon-rocket svg { filter: drop-shadow(0 0 10px #8b0000); width: 100%; height: 100%; }
@@ -58,6 +57,12 @@
         #map-watermark { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; pointer-events: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' version='1.1' width='300px' height='300px'><text x='50%' y='50%' transform='rotate(-30 150 150)' fill='rgba(255,255,255,0.04)' font-size='20' font-weight='900' font-family='sans-serif' text-anchor='middle'>https://drone-map-1.onrender.com/</text></svg>"); background-repeat: repeat; }
         
         .country-label { font-size: 22px; font-weight: 900; color: #ffffff; text-shadow: 0 0 15px #00bfff, 0 0 30px #00bfff, 2px 2px 5px #000; background: transparent; border: none; box-shadow: none; letter-spacing: 3px; z-index: 1000; }
+        
+        /* Стили для всплывающего окна */
+        .popup-content { font-family: 'Montserrat', sans-serif; text-align: center; max-height: 200px; overflow-y: auto; }
+        .popup-content h3 { margin: 0 0 10px 0; color: #ff4b2b; font-size: 18px; }
+        .popup-content .event-list { text-align: left; font-size: 13px; color: #333; margin-top: 10px; }
+        .popup-content .event-list div { margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid #ccc; }
     </style>
 </head>
 <body>
@@ -77,7 +82,7 @@
     <div class="legend-item"><div class="legend-dot" style="color: #ff0000; background: #ff0000;"></div> БПЛА (Дроны)</div>
     <div class="legend-item"><div class="legend-dot" style="color: #8b0000; background: #8b0000;"></div> Ракетная опасность</div>
     <div class="legend-item"><div class="legend-dot" style="color: #ffcc00; background: #ffcc00;"></div> Внимание / Тревога</div>
-    <div class="legend-item"><div class="legend-line"></div> Линия фронта (Live)</div>
+    <div class="legend-line"></div> Линия фронта (Live)</div>
 </div>
 
 <div id="map"></div>
@@ -94,15 +99,16 @@
 <script>
     var map = L.map('map', { zoomControl: false, minZoom: 3 }).setView([55.0, 40.0], 4); 
 
-    // Чистая карта OSM
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
         maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
     }).addTo(map);
 
     var darkMaskLayer; 
     var frontlineLayer; 
+    var countryLayers = {}; // Хранилище слоев стран для обновления попапов
+    var activeThreatsData = []; // Глобальное хранилище текущих угроз
 
-    // 1. ГРАНИЦЫ И ЗАТЕМНЕНИЕ
+    // 1. ЗАГРУЗКА ГРАНИЦ И СОЗДАНИЕ ПОПАПОВ
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -121,8 +127,15 @@
                 },
                 onEachFeature: function(feature, layer) {
                     var countryName = feature.properties.name === 'Russia' ? 'РОССИЯ' : 'УКРАИНА';
-                    var regionInfo = countryName === 'РОССИЯ' ? 'Статус: <b>Спокойно</b>' : 'Статус: <b>Тревожно</b>';
-                    layer.bindPopup(`<div style="font-family:'Montserrat',sans-serif; text-align:center;"><h3 style="margin:0 0 10px 0; color:#ff4b2b;">${countryName}</h3><p style="margin:0; font-size:14px; color:#333;">${regionInfo}</p></div>`);
+                    countryLayers[countryName] = layer;
+                    
+                    // Инициализируем пустой попап (он будет обновляться при клике)
+                    layer.bindPopup(`<div class="popup-content" id="popup-${countryName}">Загрузка...</div>`);
+                    
+                    // При клике обновляем данные в попапе
+                    layer.on('click', function() {
+                        updatePopup(countryName);
+                    });
                 }
             }).addTo(map);
 
@@ -134,9 +147,7 @@
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
-            L.geoJSON(data, {
-                style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
-            }).addTo(map);
+            L.geoJSON(data, { style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 } }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
     // 3. ЛИНИЯ ФРОНТА
@@ -150,10 +161,10 @@
                 }).addTo(map);
             }).catch(err => console.log('Линия фронта не загрузилась:', err));
     }
-
     loadFrontline();
     setInterval(loadFrontline, 600000);
 
+    // СКРЫТИЕ МАСКИ
     map.on('zoomend', function() {
         var currentZoom = map.getZoom();
         if (darkMaskLayer) {
@@ -162,38 +173,59 @@
         }
     });
 
-    // 4. НОВЫЕ КРАСИВЫЕ ИКОНКИ В ФОРМАТЕ SVG (КАРТИНКИ)
-    var droneSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L14 6H18L16 10H20V14H16L18 18H14L12 22L10 18H6L8 14H4V10H8L6 6H10L12 2Z" fill="#ff0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>`;
-    
-    var rocketSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C12 2 17 6 17 12C17 16.5 14.5 19 12 22C9.5 19 7 16.5 7 12C7 6 12 2 12 2Z" fill="#8b0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="9" r="2" fill="#fff"/><path d="M9 17L6 22M15 17L18 22" stroke="#8b0000" stroke-width="2"/></svg>`;
-    
-    var warningSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L1 21H23L12 2Z" fill="#ffcc00" stroke="#ffffff" stroke-width="1.5"/><path d="M12 9V15M12 18V19" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>`;
+    // ФУНКЦИЯ ОБНОВЛЕНИЯ ПОПАПА
+    function updatePopup(countryName) {
+        var popupDiv = document.getElementById('popup-' + countryName);
+        if (!popupDiv) return;
+
+        // Фильтруем угрозы, которые находятся в этой стране (очень примерно по координатам)
+        var threatsInCountry = activeThreatsData.filter(m => {
+            if (countryName === 'РОССИЯ') return m.lat > 45; // Условная граница РФ
+            if (countryName === 'УКРАИНА') return m.lat < 52 && m.lat > 44 && m.lon > 22 && m.lon < 40; // Условные границы УКР
+            return false;
+        });
+
+        if (threatsInCountry.length === 0) {
+            popupDiv.innerHTML = `<h3 style="color: #00ff88;">${countryName}</h3><p style="color: #333;">Статус: <b>Спокойно</b><br>Активных угроз нет.</p>`;
+        } else {
+            var html = `<h3>${countryName}</h3><p style="color: #e74c3c;">Статус: <b>ТРЕВОГА</b> (${threatsInCountry.length} угроз)</p><div class="event-list">`;
+            
+            threatsInCountry.forEach(t => {
+                var typeText = t.type === 'rocket' ? '🚀 Ракета' : (t.type === 'drone' ? '🛸 БПЛА' : '⚠️ Тревога');
+                // Берем первые 50 символов текста
+                var shortText = t.text.length > 50 ? t.text.substring(0, 50) + '...' : t.text;
+                html += `<div><b>${typeText}:</b> ${shortText}</div>`;
+            });
+            html += `</div>`;
+            popupDiv.innerHTML = html;
+        }
+    }
 
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
-    var isFeedOpen = false;
+
+    // SVG иконки
+    var droneSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L14 6H18L16 10H20V14H16L18 18H14L12 22L10 18H6L8 14H4V10H8L6 6H10L12 2Z" fill="#ff0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>`;
+    var rocketSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C12 2 17 6 17 12C17 16.5 14.5 19 12 22C9.5 19 7 16.5 7 12C7 6 12 2 12 2Z" fill="#8b0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="9" r="2" fill="#fff"/><path d="M9 17L6 22M15 17L18 22" stroke="#8b0000" stroke-width="2"/></svg>`;
+    var warningSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L1 21H23L12 2Z" fill="#ffcc00" stroke="#ffffff" stroke-width="1.5"/><path d="M12 9V15M12 18V19" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>`;
 
     function getIcon(type) {
         var svg = warningSVG;
         var colorClass = 'icon-warning'; 
-        
         if (type === 'rocket') { svg = rocketSVG; colorClass = 'icon-rocket'; } 
         else if (type === 'drone') { svg = droneSVG; colorClass = 'icon-drone'; }
-        
-        return L.divIcon({ 
-            html: `<div class="custom-icon ${colorClass}">${svg}</div>`, 
-            className: '', 
-            iconSize: [40, 40], 
-            iconAnchor: [20, 20] 
-        });
+        return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${svg}</div>`, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
     }
 
+    // ФУНКЦИЯ ЗАГРУЗКИ ДАННЫХ
     function load() {
         fetch(SERVER + "/markers").then(r=>r.json()).then(data=>{
             var dataString = JSON.stringify(data);
             if (dataString === lastDataString) return;
             lastDataString = dataString;
+
+            activeThreatsData = data; // Сохраняем для попапов
 
             currentMarkers.forEach(m => map.removeLayer(m));
             currentMarkers = [];
@@ -214,12 +246,7 @@
                 var time = new Date().toLocaleTimeString();
                 var feedItem = document.createElement('div');
                 feedItem.className = 'event-item';
-                
-                // Для ленты оставим эмодзи, так как SVG там смотрится громоздко
-                var feedIcon = '⚠️';
-                if (m.type === 'rocket') feedIcon = '🚀';
-                if (m.type === 'drone') feedIcon = '🛸';
-                
+                var feedIcon = m.type === 'rocket' ? '🚀' : (m.type === 'drone' ? '🛸' : '⚠️');
                 feedItem.innerHTML = `<div class="event-icon">${feedIcon}</div><div class="event-details"><div class="event-time">${time}</div><div class="event-text">${m.text}</div></div>`;
                 feedContent.appendChild(feedItem);
             });
