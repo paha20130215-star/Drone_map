@@ -11,7 +11,7 @@
         body, html { margin: 0; padding: 0; height: 100%; font-family: 'Montserrat', sans-serif; overflow: hidden; background: #0a0a0a; }
         #map { height: 100vh; width: 100vw; position: absolute; top: 0; left: 0; z-index: 1; background: #0a0a0a; }
         
-        /* Фильтр для затемнения */
+        /* ТЕМНЫЙ ФИЛЬТР (делает OSM темной) */
         .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(110%); }
         
         #controls { 
@@ -92,19 +92,18 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-    // Разрешаем перемещаться по всему миру (убрал ограничения maxBounds, чтобы вы могли двигать карту куда угодно)
+    // Разрешаем двигать карту куда угодно
     var map = L.map('map', { zoomControl: false, minZoom: 3 }).setView([55.0, 40.0], 4); 
 
-    // 1. САМАЯ ЧИСТАЯ КАРТА (БЕЗ ЕДИНОЙ БУКВЫ)
-    // Используем сервис Stadia Maps Alidade Smooth (он без названий)
-    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png', { 
-        maxZoom: 19
+    // БАЗОВЫЙ OPENSTREETMAP (100% БЕЗ КЛЮЧЕЙ)
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+        maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
     }).addTo(map);
 
     var darkMaskLayer; 
     var frontlineLayer; 
 
-    // 2. ЗАТЕМНЕНИЕ ВСЕХ СТРАН КРОМЕ РФ И УКР
+    // 1. ЗАТЕМНЕНИЕ СОСЕДЕЙ
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
@@ -132,7 +131,7 @@
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
         });
 
-    // 3. ГРАНИЦЫ РЕГИОНОВ
+    // 2. ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
@@ -141,7 +140,7 @@
             }).addTo(map);
         }).catch(e => console.log("Границы регионов не загрузились:", e));
 
-    // 4. ЛИНИЯ ФРОНТА
+    // 3. ЛИНИЯ ФРОНТА
     function loadFrontline() {
         fetch('https://raw.githubusercontent.com/cyterat/deepstate-map-data/main/data/deepstatemap_data_latest.geojson')
             .then(res => res.json())
@@ -166,7 +165,7 @@
         }
     });
 
-    // 5. ТОЧКИ И ЛЕНТА
+    // 4. ТОЧКИ И ЛЕНТА
     var SERVER = "https://drone-map-4j72.onrender.com";
     var currentMarkers = [];
     var lastDataString = "";
