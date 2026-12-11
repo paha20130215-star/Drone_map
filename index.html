@@ -96,28 +96,36 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-    var map = L.map('map', { zoomControl: false, minZoom: 3 }).setView([55.0, 40.0], 4); 
+    var bounds = L.latLngBounds(L.latLng(44.0, 22.0), L.latLng(68.0, 65.0));
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
-        maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
-    }).addTo(map);
+    var map = L.map('map', { 
+        zoomControl: false, 
+        minZoom: 4, 
+        maxBounds: bounds, 
+        maxBoundsViscosity: 1.0 
+    }).setView([55.0, 40.0], 4); 
 
     var darkMaskLayer; 
     var frontlineLayer; 
     var countryLayers = {}; 
     var activeThreatsData = []; 
-    
-    // Сюда будем сохранять слои регионов для подсветки
     var russiaRegionsLayer;
     var ukraineRegionsLayer; 
+    var currentMarkers = [];
+    var lastDataString = "";
+    var SERVER = "https://drone-map-4j72.onrender.com";
 
-    // 1. ЗАГРУЗКА ГРАНИЦ СТРАН
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+        maxZoom: 19, updateWhenIdle: true, keepBuffer: 2 
+    }).addTo(map);
+
+    // 1. ГРАНИЦЫ И МАСКА
     fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')
         .then(res => res.json())
         .then(data => {
             var otherCountries = data.features.filter(f => f.properties.name !== 'Russia' && f.properties.name !== 'Ukraine');
             darkMaskLayer = L.geoJSON(otherCountries, {
-                style: { color: '#222', weight: 1, opacity: 0.8, fillColor: '#050505', fillOpacity: 0.95 }
+                style: { color: '#0a0a0a', weight: 1, opacity: 1, fillColor: '#0a0a0a', fillOpacity: 1.0 }
             }).addTo(map);
 
             var targetCountries = data.features.filter(f => f.properties.name === 'Russia' || f.properties.name === 'Ukraine');
@@ -138,28 +146,36 @@
 
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([56.5, 45.0]).setContent("РОССИЯ").addTo(map);
             L.tooltip({ permanent: true, direction: "center", className: "country-label" }).setLatLng([49.0, 31.0]).setContent("УКРАИНА").addTo(map);
+
+            // --- ИСПРАВЛЕНИЕ КРЫМА ---
+            var crimeaCoords = [
+                [46.2, 33.5], [46.1, 34.0], [45.9, 34.5], [45.5, 35.0], 
+                [45.0, 35.5], [44.5, 34.5], [44.4, 33.5], [45.0, 32.5], 
+                [45.5, 32.0], [46.0, 32.5], [46.2, 33.5]
+            ];
+
+            L.polygon(crimeaCoords, {
+                color: '#00bfff', weight: 2.5, opacity: 0.9, fillColor: '#00bfff', fillOpacity: 0.1
+            }).addTo(map);
+            // -------------------------
         });
 
-    // 2. ЗАГРУЗКА РЕГИОНОВ (ДЛЯ ПОДСВЕТКИ)
-    // Сначала загружаем регионы РФ
+    // 2. ГРАНИЦЫ РЕГИОНОВ
     fetch('https://raw.githubusercontent.com/timurkanaz/Russia_geojson_OSM/master/russia_regions.geojson')
         .then(res => res.json())
         .then(data => {
             russiaRegionsLayer = L.geoJSON(data, {
                 style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
             }).addTo(map);
-        }).catch(e => console.log("Границы регионов РФ не загрузились:", e));
+        }).catch(e => console.log("Регионы РФ не загрузились"));
 
-    // Загружаем регионы Украины (если есть открытый файл, иначе используем условную сетку)
-    // Используем облегченный GeoJSON для областей Украины
     fetch('https://raw.githubusercontent.com/org-scn-design-studio-community/sdkcommunitymaps/master/images/geojson/Ukraine.geojson')
         .then(res => res.json())
         .then(data => {
             ukraineRegionsLayer = L.geoJSON(data, {
                 style: { color: '#00ffff', weight: 1, opacity: 0.3, fillOpacity: 0 }
             }).addTo(map);
-        }).catch(e => console.log("Границы регионов УКР не загрузились:", e));
-
+        }).catch(e => console.log("Регионы УКР не загрузились"));
 
     // 3. ЛИНИЯ ФРОНТА
     function loadFrontline() {
@@ -170,47 +186,30 @@
                 frontlineLayer = L.geoJSON(data, {
                     style: { color: '#8b0000', weight: 4, opacity: 0.9, fillOpacity: 0, dashArray: '10, 10' }
                 }).addTo(map);
-            }).catch(err => console.log('Линия фронта не загрузилась:', err));
+            }).catch(err => console.log('Линия фронта не загрузилась'));
     }
     loadFrontline();
     setInterval(loadFrontline, 600000);
 
-    map.on('zoomend', function() {
-        var currentZoom = map.getZoom();
-        if (darkMaskLayer) {
-            if (currentZoom > 6) { map.removeLayer(darkMaskLayer); } 
-            else { if (!map.hasLayer(darkMaskLayer)) { darkMaskLayer.addTo(map); } }
-        }
-    });
-
-    // ФУНКЦИЯ ПОДСВЕТКИ РЕГИОНОВ
+    // 4. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
     function highlightRegions() {
-        // Сбрасываем стили всех регионов перед обновлением
-        if (russiaRegionsLayer) {
-            russiaRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' });
-        }
-        if (ukraineRegionsLayer) {
-            ukraineRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' });
-        }
+        if (russiaRegionsLayer) { russiaRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' }); }
+        if (ukraineRegionsLayer) { ukraineRegionsLayer.setStyle({ fillOpacity: 0, fillColor: 'transparent' }); }
 
-        // Проверяем каждую активную угрозу
         activeThreatsData.forEach(threat => {
             var point = L.latLng(threat.lat, threat.lon);
             var fillColor = threat.type === 'rocket' ? '#8b0000' : (threat.type === 'drone' ? '#ff0000' : '#ffcc00');
 
-            // Проверяем, попадает ли точка в регион РФ
             if (russiaRegionsLayer) {
                 russiaRegionsLayer.eachLayer(function(layer) {
-                    if (layer.getBounds().contains(point)) {
+                    if (layer.getBounds && layer.getBounds().contains(point)) {
                         layer.setStyle({ fillColor: fillColor, fillOpacity: 0.3 });
                     }
                 });
             }
-
-            // Проверяем, попадает ли точка в регион УКР
             if (ukraineRegionsLayer) {
                 ukraineRegionsLayer.eachLayer(function(layer) {
-                    if (layer.getBounds().contains(point)) {
+                    if (layer.getBounds && layer.getBounds().contains(point)) {
                         layer.setStyle({ fillColor: fillColor, fillOpacity: 0.3 });
                     }
                 });
@@ -218,14 +217,13 @@
         });
     }
 
-    // ФУНКЦИЯ ОБНОВЛЕНИЯ ПОПАПА (ПРИ КЛИКЕ НА СТРАНУ)
     function updatePopup(countryName) {
         var popupDiv = document.getElementById('popup-' + countryName);
         if (!popupDiv) return;
 
         var threatsInCountry = activeThreatsData.filter(m => {
-            if (countryName === 'РОССИЯ') return m.lat > 45;
-            if (countryName === 'УКРАИНА') return m.lat < 52 && m.lat > 44 && m.lon > 22 && m.lon < 40;
+            if (countryName === 'РОССИЯ') return m.lat > 45; 
+            if (countryName === 'УКРАИНА') return m.lat < 52 && m.lat > 44 && m.lon > 22 && m.lon < 40; 
             return false;
         });
 
@@ -243,10 +241,7 @@
         }
     }
 
-    var SERVER = "https://drone-map-4j72.onrender.com";
-    var currentMarkers = [];
-    var lastDataString = "";
-
+    // 5. ИКОНКИ
     var droneSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L14 6H18L16 10H20V14H16L18 18H14L12 22L10 18H6L8 14H4V10H8L6 6H10L12 2Z" fill="#ff0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#fff"/></svg>`;
     var rocketSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C12 2 17 6 17 12C17 16.5 14.5 19 12 22C9.5 19 7 16.5 7 12C7 6 12 2 12 2Z" fill="#8b0000" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="9" r="2" fill="#fff"/><path d="M9 17L6 22M15 17L18 22" stroke="#8b0000" stroke-width="2"/></svg>`;
     var warningSVG = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L1 21H23L12 2Z" fill="#ffcc00" stroke="#ffffff" stroke-width="1.5"/><path d="M12 9V15M12 18V19" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>`;
@@ -259,14 +254,14 @@
         return L.divIcon({ html: `<div class="custom-icon ${colorClass}">${svg}</div>`, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
     }
 
+    // 6. ЗАГРУЗКА ДАННЫХ
     function load() {
         fetch(SERVER + "/markers").then(r=>r.json()).then(data=>{
             var dataString = JSON.stringify(data);
             if (dataString === lastDataString) return;
             lastDataString = dataString;
 
-            activeThreatsData = data;
-
+            activeThreatsData = data; 
             currentMarkers.forEach(m => map.removeLayer(m));
             currentMarkers = [];
             var feedContent = document.getElementById('feed-content');
@@ -275,7 +270,7 @@
 
             if (data.length === 0) {
                 feedContent.innerHTML = '<div style="color:#888; text-align:center; margin-top:20px; font-weight:600;">Нет активных угроз</div>';
-                highlightRegions(); // Сбросить подсветку, если угроз нет
+                highlightRegions(); 
                 return;
             }
 
@@ -292,14 +287,34 @@
                 feedContent.appendChild(feedItem);
             });
 
-            // Вызываем подсветку регионов после загрузки точек
             highlightRegions();
-        });
+        }).catch(e => console.log("Ошибка загрузки маркеров:", e));
     }
 
-    function clearMap() { if(confirm("Очистить все точки на карте?")) { fetch(SERVER + "/clear", { method: 'POST' }).then(() => { lastDataString = ""; load(); }); } }
-    function toggleFeed() { var feed = document.getElementById('feed'); var header = document.getElementById('feed-header'); isFeedOpen = !isFeedOpen; if (isFeedOpen) { feed.classList.add('open'); header.innerText = '✕ Закрыть ленту'; } else { feed.classList.remove('open'); } }
-    function toggleLegend() { var legend = document.getElementById('legend-menu'); legend.style.display = legend.style.display === 'block' ? 'none' : 'block'; }
+    // 7. ИНТЕРФЕЙС
+    window.toggleFeed = function() { 
+        var feed = document.getElementById('feed'); 
+        var header = document.getElementById('feed-header'); 
+        
+        if (feed.classList.contains('open')) {
+            feed.classList.remove('open'); 
+            header.innerText = '▲ Открыть ленту ▼';
+        } else {
+            feed.classList.add('open'); 
+            header.innerText = '✕ Закрыть ленту'; 
+        }
+    }
+
+    window.toggleLegend = function() { 
+        var legend = document.getElementById('legend-menu'); 
+        legend.style.display = legend.style.display === 'block' ? 'none' : 'block'; 
+    }
+
+    window.clearMap = function() { 
+        if(confirm("Очистить все точки на карте?")) { 
+            fetch(SERVER + "/clear", { method: 'POST' }).then(() => { lastDataString = ""; load(); }); 
+        } 
+    }
 
     load();
     setInterval(load, 10000);
